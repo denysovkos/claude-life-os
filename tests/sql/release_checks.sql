@@ -25,12 +25,15 @@
 --      bridge's, and every table that names a person resolves it through the member trigger
 --   8. from schema 0.9.0: letters have no way to be sent, and the bridge's key can only
 --      render them, not compose, approve or mark them
+--   9. from schema 0.13.0: drive_moves is closed to every API role, the bridge's key runs only
+--      the four drive_move functions it needs, and the folder it reports back must be the
+--      queued target
 
 begin;
 
 do $checks$
 declare
-  n bigint; d date; doc uuid; ok boolean; corr_before bigint; corr_after bigint;
+  n bigint; d date; doc uuid; ok boolean; corr_before bigint; corr_after bigint; s text;
   is_de boolean := coalesce(setting_text('region'), '') = 'de';
   c1 text := 'Erste Seite. ';
   c2 text := 'Zweite Seite mit Umlauten: äöüß.';
@@ -210,6 +213,39 @@ begin
     if not has_function_privilege('service_role', 'public.letter_rendered(uuid, text, text)', 'execute') then
       raise exception 'the bridge cannot report a rendered letter';
     end if;
+  end if;
+
+  -- 9. Drive moves: the database decides, the bridge only carries out ---------------------
+  if to_regclass('public.drive_moves') is not null then
+    select count(*) into n from information_schema.role_table_grants
+    where table_schema = 'public' and table_name = 'drive_moves' and grantee in ('anon', 'authenticated', 'service_role');
+    if n > 0 then raise exception 'drive_moves is reachable through the API (% grants)', n; end if;
+    select string_agg(p.oid::regprocedure::text, ', ' order by p.proname) into s
+    from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and (p.proname like 'drive_move%' or p.proname = 'queue_drive_move')
+      and has_function_privilege('service_role', p.oid, 'execute');
+    if s is distinct from 'drive_move_done(uuid,text), drive_move_failed(uuid,text), drive_move_skipped(uuid,text), drive_moves_to_run(integer)' then
+      raise exception 'the bridge key executes the wrong set of drive_move functions: %', s;
+    end if;
+    select count(*) into n from pg_proc p
+    where p.pronamespace = 'public'::regnamespace and (p.proname like 'drive_move%' or p.proname = 'queue_drive_move')
+      and (has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute'));
+    if n > 0 then raise exception 'drive_move functions are callable by anon or authenticated'; end if;
+
+    -- the one value the bridge passes back cannot point anywhere but the queued target
+    perform set_config('app.actor', 'test', true);
+    update life_settings set value = jsonb_build_object('inbox', 'rc-inbox', 'catch_all', 'rc-catch')
+    where key = 'drive_folders';
+    insert into documents (drive_file_id, name, drive_url, status, drive_parent_id, last_intake_at)
+    values ('rc-move-' || md5(random()::text), 'rc move', 'https://example.invalid/rcm', 'current', 'rc-inbox', clock_timestamp())
+    returning id into doc;
+    ok := false;
+    begin
+      perform drive_move_done(queue_drive_move((select drive_file_id from documents where id = doc), 'move', 'rc-catch', 'filed', 'rc'),
+                              'rc-attacker-folder');
+    exception when others then ok := sqlerrm like '%is not the queued target%';
+    end;
+    if not ok then raise exception 'drive_move_done let the bridge record a folder other than the target'; end if;
   end if;
 
   raise notice 'release checks: all passed';
