@@ -515,7 +515,7 @@ begin
     values (tag || '-m3', 'c.pdf', tag || '-staged', 'https://example.invalid/s3', now());
     begin
       perform queue_drive_move(tag || '-staged', 'trash', null, 'zero_byte', 'fc');
-      raise exception 'a live staged attachment was queued for trash';
+      raise exception 'zero-byte trash accepted for a file the bridge re-copies';
     exception when raise_exception then
       if sqlerrm not like '%staged attachment%' then raise; end if;
     end;
@@ -587,7 +587,7 @@ begin
     values (tag || '-m4', 'd.pdf', tag || '-sweep', 'https://example.invalid/s4', now() - interval '40 days', 'out_of_scope');
     begin
       perform queue_drive_move(tag || '-staged', 'trash', null, 'staging_sweep', 'fc');
-      raise exception 'a staging copy that is not sweepable was queued';
+      raise exception 'staging_sweep accepted for a live staging copy';
     exception when raise_exception then
       if sqlerrm not like '%not sweepable%' then raise; end if;
     end;
