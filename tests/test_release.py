@@ -254,6 +254,18 @@ class Package(unittest.TestCase):
             with self.subTest(path=needed):
                 self.assertIn(needed, script)
 
+    def test_release_ships_a_skill_file_for_updates(self):
+        # claude.ai installs a new skill from a .zip, but replaces an installed one only from a
+        # .skill file (the same archive). Every release ships both, and every README says which
+        # one updates.
+        self.assertIn("dist/life-os.skill", read(ROOT / "scripts" / "package_skills.sh"))
+        release = read(ROOT / ".github" / "workflows" / "release.yml")
+        self.assertRegex(release, r"gh release create [^\n]*dist/life-os\.zip dist/life-os\.skill")
+        self.assertIn("life-os.skill", release.split("Install:**", 1)[1].split("\n", 1)[0])
+        for readme in sorted(ROOT.glob("README*.md")):
+            with self.subTest(readme=readme.name):
+                self.assertIn("releases/latest/download/life-os.skill", read(readme))
+
     def test_routines_find_the_skill_in_a_clone(self):
         link = ROOT / ".claude" / "skills" / "life-os"
         self.assertTrue(link.exists(), ".claude/skills/life-os must point at skills/life-os")

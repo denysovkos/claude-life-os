@@ -87,8 +87,9 @@ derselben Nacht; die Prüfung zuletzt, damit das Morgenbriefing alles enthält. 
 Das ist alles, etwa 30 Minuten. Später jederzeit **`life os doctor`** schreiben: Es prüft
 das ganze System und sagt genau, was zu beheben ist.
 
-**Aktualisieren:** die neue `life-os.zip` herunterladen und genauso hochladen (falls
-Claude den Skill nicht ersetzt, den alten vorher entfernen). Dann `life os doctor`
+**Aktualisieren:** [life-os.skill](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill) herunterladen (derselbe Skill, zum Aktualisieren
+verpackt), den installierten Skill unter **Settings → Capabilities → Skills** öffnen und
+durch diese Datei ersetzen; frühere Versionen bleiben im Verlauf. Dann `life os doctor`
 schreiben: Es spielt Datenbank-Updates und neue Regeln selbst ein.
 
 

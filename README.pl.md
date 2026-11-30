@@ -85,8 +85,9 @@ zawierał wszystko. Utwórz je jako zaplanowane zadania w Claude, każde z promp
 To wszystko, około 30 minut. Później w dowolnej chwili napisz **`life os doctor`**:
 sprawdzi cały system i powie dokładnie, co naprawić.
 
-**Aktualizacja:** pobierz nowy `life-os.zip` i wgraj go tak samo (jeśli Claude nie
-zastąpi skilla, najpierw usuń stary). Potem napisz `life os doctor`: sam wprowadzi
+**Aktualizacja:** pobierz [life-os.skill](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill) (ten sam skill, spakowany do
+aktualizacji), otwórz zainstalowany skill w **Settings → Capabilities → Skills** i zastąp
+go tym plikiem; wcześniejsze wersje zostają w historii. Potem napisz `life os doctor`: sam wprowadzi
 aktualizacje bazy i nowe przepisy.
 
 

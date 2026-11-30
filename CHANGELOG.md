@@ -4,10 +4,11 @@
 
 Fix release. Schema 0.13.0, bridge-3.5. Upgrading is additive: one table, three views,
 ten functions (and `explanations_to_render`, `letters_to_render` replaced), two columns,
-no row removed. In this order: (1) run `life os doctor` to
-apply 0022, (2) paste the new `Code.gs` over the bridge (no new permission), (3) upload
-the new skill zip; (4) the next Drive intake queues everything still sitting in the inbox,
-and the bridge files it within 15 minutes.
+no row removed. In this order: (1) replace the installed skill with `life-os.skill`
+(Settings → Capabilities → Skills; the old skill's doctor does not know 0022), (2) run
+`life os doctor` to apply 0022, (3) paste the new `Code.gs` over the bridge (no new
+permission; pasted before 0022 it simply waits), (4) the next Drive intake queues
+everything still sitting in the inbox, and the bridge files it within 15 minutes.
 
 ### Fixed
 - **The inbox empties again.** Since about 24.11.2026 the hosted Google Drive connector
@@ -37,6 +38,9 @@ and the bridge files it within 15 minutes.
   `SYSTEM` section. (setup check 15, nightly-check)
 - Optional `drive_folders.archive`: where duplicates go (catch-all when not set).
 - `bridge_runs.moved`, `bridge_runs.trashed`.
+- Every release also ships `life-os.skill`, the same archive as `life-os.zip`: claude.ai
+  installs a new skill from the zip but replaces an installed one only from a `.skill`
+  file, keeping the earlier versions in the skill's history. The READMEs say which to use.
 
 ### Workflow versions
 setup v2.0, email-intake v3.6, drive-file-intake v3.7, nightly-check v1.7,
