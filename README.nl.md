@@ -86,8 +86,9 @@ nacht; de controle als laatste, zodat de ochtendsamenvatting alles bevat. Maak z
 Dat is alles, ongeveer 30 minuten. Later kun je altijd **`life os doctor`** schrijven: het
 controleert het hele systeem en zegt precies wat je moet oplossen.
 
-**Bijwerken:** download de nieuwe `life-os.zip` en upload hem op dezelfde manier
-(verwijder eerst de oude skill als Claude hem niet vervangt). Schrijf daarna
+**Bijwerken:** download [life-os.skill](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill) (dezelfde skill, verpakt om bij te
+werken), open de geïnstalleerde skill in **Settings → Capabilities → Skills** en vervang
+hem door dat bestand; eerdere versies blijven in de versiegeschiedenis. Schrijf daarna
 `life os doctor`: het voert database-updates en nieuwe regels zelf door.
 
 

@@ -87,8 +87,10 @@ Creale come attività pianificate in Claude, ognuna con il prompt di
 È tutto, circa 30 minuti. In seguito, in qualsiasi momento, scrivi **`life os doctor`**:
 controlla tutto il sistema e ti dice esattamente cosa sistemare.
 
-**Aggiornare:** scarica il nuovo `life-os.zip` e caricalo allo stesso modo (se Claude non
-sostituisce la skill, elimina prima quella vecchia). Poi scrivi `life os doctor`: applica
+**Aggiornare:** scarica [life-os.skill](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill) (la stessa skill, confezionata per
+l'aggiornamento), apri la skill installata in **Settings → Capabilities → Skills** e
+sostituiscila con quel file; le versioni precedenti restano nella cronologia. Poi scrivi
+`life os doctor`: applica
 da solo gli aggiornamenti del database e le nuove regole.
 
 

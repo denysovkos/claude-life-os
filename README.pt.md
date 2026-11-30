@@ -86,8 +86,10 @@ verificação no fim, para que o resumo da manhã inclua tudo. Cria-as como tare
 É tudo, cerca de 30 minutos. Mais tarde, a qualquer momento, escreve
 **`life os doctor`**: verifica todo o sistema e diz-te exatamente o que corrigir.
 
-**Atualizar:** descarrega o novo `life-os.zip` e carrega-o da mesma forma (se o Claude não
-substituir a skill, apaga primeiro a antiga). Depois escreve `life os doctor`: aplica ele
+**Atualizar:** descarrega [life-os.skill](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill) (a mesma skill, empacotada para
+atualizar), abre a skill instalada em **Settings → Capabilities → Skills** e substitui-a
+por esse ficheiro; as versões anteriores ficam no histórico. Depois escreve
+`life os doctor`: aplica ele
 próprio as atualizações da base de dados e as novas regras.
 
 
