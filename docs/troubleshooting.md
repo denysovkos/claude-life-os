@@ -238,7 +238,7 @@ top of `Code.gs`. Sharing the script to get help meant sharing full database acc
 | `mime application/zip` in skipped | not an allowed file type | expected; open the mail yourself |
 | `You do not have permission to call …` or `Required permissions: …` | a permission box was left unticked when authorising | run `install` again, tick **Select all**, see [apps-script.md](apps-script.md) |
 | `Service invoked too many times` | Google's daily quota for Apps Script | transient; the next day catches up |
-| `move …: target … is not an allowed folder` | the folder the intake chose is no longer mapped (renamed, deleted, or its `drive_folder_areas` row removed) | map it again (setup, reconfigure), then the doctor's filing check resets the request; see "Inbox is not emptying" |
+| `move …: target … is not an allowed folder` | the folder the intake chose is no longer mapped (renamed, deleted, or its `drive_folder_areas` row removed) | map it again (setup, reconfigure); the next Drive intake queues the file to its folder again, which takes over the stuck request; see "Inbox is not emptying" |
 | `move …: not empty (… bytes)` or `younger than 24 hours` | a file queued as an empty upload has content, or is still new | nothing: it is not trashed, and after three tries `v_drive_moves_stuck` names it |
 
 ## A document is "untyped" or "missing expiry"

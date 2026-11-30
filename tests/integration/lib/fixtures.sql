@@ -61,8 +61,10 @@ values ('00000000-0000-0000-0000-0000000000f1', 'fx-msg-bill', 'Rechnung_Oktober
         'https://drive.test/fx-staged-1', now() - interval '1 day')
 on conflict (id) do nothing;
 
--- filing (0022): an indexed letter and a duplicate still in the inbox, an old sweepable
--- staging copy; the drive-file-intake statements queue them
+-- filing (0022): a scan inbox, an indexed letter and a duplicate still in the inbox, an old
+-- sweepable staging copy; the drive-file-intake statements queue them
+update life_settings set value = value || '{"scan_inboxes": ["fld-scan"]}'::jsonb
+where key = 'drive_folders' and not (value ? 'scan_inboxes');
 insert into documents (id, drive_file_id, name, drive_url, document_type_key, subject_person, status,
                        duplicate_of, last_intake_at, drive_parent_id)
 values

@@ -3,7 +3,8 @@
 ## 4.10.0 (workflow release v3.8), 2026-11-30
 
 Fix release. Schema 0.13.0, bridge-3.5. Upgrading is additive: one table, three views,
-eight functions, two columns, no row removed. In this order: (1) run `life os doctor` to
+ten functions (and `explanations_to_render`, `letters_to_render` replaced), two columns,
+no row removed. In this order: (1) run `life os doctor` to
 apply 0022, (2) paste the new `Code.gs` over the bridge (no new permission), (3) upload
 the new skill zip; (4) the next Drive intake queues everything still sitting in the inbox,
 and the bridge files it within 15 minutes.
@@ -21,6 +22,12 @@ and the bridge files it within 15 minutes.
   and named in the brief so the original can be uploaded again. An indexed document or a
   duplicate is never trashed. (drive-file-intake step 4b)
 - The weekly staging sweep trashes old attachment copies through the bridge as well.
+- A letter's explanation Doc and an approved letter's PDF go where the letter is being
+  filed, not into the inbox it still sits in until the bridge moves it. (0022)
+- A file the person filed by hand while its move was queued is skipped, and its new
+  folder recorded, so it is not queued again every night. A move stuck on a folder that
+  no longer exists takes the new target when the file is queued again;
+  `drive_move_cancel()` closes one the person does not want.
 
 ### Added
 - Each move the bridge reports is confirmed the next night through a connector read

@@ -628,11 +628,18 @@ apply a fix without the person saying yes.
    `assets/apps-script/Code.gs` over the old code (no new permission; `docs/apps-script.md`,
    "Updating the code later"). A `v_drive_moves_stuck` row queued for hours with a current
    bridge means the bridge is not running (check 9); one that failed three times names the
-   reason in `last_error` (a target folder that was deleted, a file the person moved by
-   hand). Once fixed, let it retry:
-   `update drive_moves set attempts = 0 where status = 'failed' returning id;`
-   `v_inbox_unfiled` above zero after a Drive intake ran means that run did not queue its
-   files: a warning; the next run queues them.
+   reason in `last_error`. Per row, by its id, never all at once:
+   - the target folder is gone (renamed, deleted, unmapped): map the folder again
+     (reconfigure); the next Drive intake queues the file to its folder, which takes over
+     the stuck request and starts it over;
+   - a passing cause (a Drive outage), now fixed: on the person's yes,
+     `update drive_moves set attempts = 0 where id = :move_id and status = 'failed' returning id;`
+   - `not empty` or `younger than 24 hours` on an empty-upload trash, or anything the
+     person wants left alone: on their yes, `select drive_move_cancel(:move_id, :reason);`
+     and the file stays where it is.
+   A file the person filed by hand is not a failure: the bridge skips it and records its
+   new folder. `v_inbox_unfiled` above zero after a Drive intake ran means that run did
+   not queue its files: a warning; the next run queues them.
 
 The fixes for recurring patterns are in `assets/docs/troubleshooting.md`; use the same
 wording. Order the answer by severity: anything that can make a hard

@@ -159,24 +159,22 @@ function run() {
     // 6. Mail to the owner that the Claude jobs queued.
     try { deliverOutbox_(stats); } catch (e) { stats.errors.push('outbox: ' + e.message); }
 
+    // 9. Filing: indexed files out of the inbox, empty failed uploads to the trash. Before
+    //    the letters and explanations, so a letter is in its folder before anything is
+    //    written next to it.
+    try { runDriveMoves_(stats); } catch (e) { stats.errors.push('moves: ' + e.message); }
+
     // 7. Letters the person approved: PDF into Drive, and to the owner's inbox.
     try { renderLetters_(settings, stats); } catch (e) { stats.errors.push('letters: ' + e.message); }
 
     // 8. Explanations of authority and legal letters: a Google Doc next to each letter.
     try { renderExplanations_(settings, stats); } catch (e) { stats.errors.push('explanations: ' + e.message); }
-
-    // 9. Filing: indexed files out of the inbox, empty failed uploads to the trash.
-    try { runDriveMoves_(stats); } catch (e) { stats.errors.push('moves: ' + e.message); }
   } catch (e) {
     stats.errors.push('fatal: ' + e.message);
   } finally {
     if (runId) {
       try {
-        sb_('PATCH', '/rest/v1/bridge_runs?id=eq.' + runId, {
-          finished_at: new Date().toISOString(),
-          queued: stats.queued, copied: stats.copied, healed: stats.healed,
-          verified: stats.verified, moved: stats.moved, trashed: stats.trashed, errors: stats.errors,
-        });
+        sb_('PATCH', '/rest/v1/bridge_runs?id=eq.' + runId, heartbeat_(stats));
       } catch (e) { stats.errors.push('heartbeat: ' + e.message); }
     }
     Logger.log(JSON.stringify(stats));
@@ -185,6 +183,21 @@ function run() {
     }
     lock.releaseLock();
   }
+}
+
+/**
+ * The bridge_runs row's closing values. moved and trashed exist from schema 0.13.0 on; a
+ * database that does not have them would refuse the whole PATCH, and a heartbeat that never
+ * finishes looks like a bridge that stopped.
+ */
+function heartbeat_(stats) {
+  const row = {
+    finished_at: new Date().toISOString(),
+    queued: stats.queued, copied: stats.copied, healed: stats.healed,
+    verified: stats.verified, errors: stats.errors,
+  };
+  if (stats.movesAvailable) { row.moved = stats.moved; row.trashed = stats.trashed; }
+  return row;
 }
 
 /** Kept for installations that still have a trigger pointing at the old entry point. */
@@ -564,12 +577,14 @@ function renderExplanation_(row, settings) {
 
 function runDriveMoves_(stats) {
   let rows;
+  stats.movesAvailable = false;
   try {
     rows = sb_('POST', '/rest/v1/rpc/drive_moves_to_run', { p_limit: MOVE_BATCH });
   } catch (e) {
     if (String(e.message).indexOf('-> 404') >= 0) return;  // database older than schema 0.13.0
     throw e;
   }
+  stats.movesAvailable = true;
   (rows || []).forEach(function (row) {
     try {
       runDriveMove_(row, stats);
@@ -584,9 +599,15 @@ function runDriveMoves_(stats) {
 function runDriveMove_(row, stats) {
   let file = null;
   try { file = DriveApp.getFileById(row.drive_file_id); } catch (e) { file = null; }   // "No item with the given ID"
-  const decision = moveDecision_(row, fileFacts_(file, row.max_depth));
+  const facts = fileFacts_(file, row.max_depth);
+  const decision = moveDecision_(row, facts);
   if (decision.act === 'skip') {
-    sb_('POST', '/rest/v1/rpc/drive_move_skipped', { p_id: row.id, p_why: decision.why });
+    const skip = { p_id: row.id, p_why: decision.why };
+    // filed by hand: tell the index where the file is now, so it is not queued again
+    if (facts.exists && facts.parentChain && facts.parentChain[0] && facts.parentChain[0].length) {
+      skip.p_parent_id = facts.parentChain[0][0];
+    }
+    sb_('POST', '/rest/v1/rpc/drive_move_skipped', skip);
   } else if (decision.act === 'fail') {
     throw new Error(decision.why);
   } else if (decision.act === 'done') {
@@ -616,7 +637,7 @@ function fileFacts_(file, maxDepth) {
     level = next;
   }
   return {
-    exists: true, trashed: file.isTrashed(), parentChain: chain, size: file.getSize(),
+    exists: true, trashed: file.isTrashed(), parentChain: chain, size: file.getSize(), mimeType: file.getMimeType(),
     createdMs: file.getDateCreated().getTime(), nowMs: Date.now(),
   };
 }
@@ -659,6 +680,10 @@ function moveDecision_(row, facts) {
 
   if (row.action === 'move') return { act: 'move', why: 'move to ' + row.target_folder_id };
   if (row.reason === 'zero_byte') {
+    // Drive reports size 0 for Docs, Sheets and shortcuts: those are never failed uploads
+    if (String(facts.mimeType || '').indexOf('application/vnd.google-apps.') === 0) {
+      return { act: 'fail', why: 'a Google file (' + facts.mimeType + '), not an empty upload' };
+    }
     if (facts.size !== 0) return { act: 'fail', why: 'not empty (' + facts.size + ' bytes)' };
     // an empty file younger than a day may still be uploading
     if (!(facts.nowMs - facts.createdMs > 24 * 3600 * 1000)) {

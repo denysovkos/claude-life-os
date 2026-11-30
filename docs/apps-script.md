@@ -166,7 +166,7 @@ step 3.
 | `No item with the given ID could be found` | the script runs under another Google account than the folders, or the inbox folder was deleted |
 | `You do not have permission to call …` / `Required permissions: …` | a box was unticked in step 3.7: run `install` again and tick **Select all** |
 | `Gmail read check failed` | this account needs the full Gmail scope to read attachments: in `appsscript.json` replace `https://www.googleapis.com/auth/gmail.readonly` with `https://mail.google.com/`, save, run `install` |
-| `move …: target … is not an allowed folder` | the folder the intake chose is no longer one of your mapped folders (renamed or deleted, or its `drive_folder_areas` row is gone): map it again in setup's reconfigure, then the doctor resets the request |
+| `move …: target … is not an allowed folder` | the folder the intake chose is no longer one of your mapped folders (renamed or deleted, or its `drive_folder_areas` row is gone): map it again in setup's reconfigure; the next Drive intake queues the file to its folder again, which takes over the stuck request |
 | `move …: not empty (… bytes)` / `younger than 24 hours` | a file queued as an empty upload has content or is new: it is not trashed. Nothing to do; it stops after three tries and the doctor names it |
 | `not on the allowlist` / `URL not allowed` | `SUPABASE_URL` is not a `https://<project>.supabase.co` address; a custom domain needs its own `https://<domain>/rest/v1/` line in `urlFetchWhitelist` |
 

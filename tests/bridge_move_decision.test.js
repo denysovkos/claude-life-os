@@ -105,6 +105,7 @@ function glue(files) {
     return {
       getId: () => id, getParents: () => it(f.parents || []), isTrashed: () => !!f.trashed,
       getSize: () => f.size || 0, getDateCreated: () => new Date(f.created || 0),
+      getMimeType: () => f.mimeType || 'application/pdf',
       moveTo: (folder) => { calls.push(['moveTo', id, folder.getId()]); f.parents = [folder.getId()]; },
       setTrashed: (t) => { calls.push(['setTrashed', id, t]); f.trashed = t; },
     };
@@ -140,6 +141,43 @@ test('glue: a refused row throws, so runDriveMoves_ records it as failed', () =>
   const g = glue({ f1: { parents: ['inbox'] }, inbox: {} });
   assert.throws(() => g.run(row({ target_folder_id: 'attacker' })), /not an allowed folder/);
   assert.equal(g.calls.length, 0);
+});
+
+test('a Google Doc, Sheet or shortcut (size 0 in Drive) is never trashed as an empty upload', () => {
+  assert.deepEqual(decide(trashRow(), facts({ size: 0, mimeType: 'application/vnd.google-apps.document' })),
+    { act: 'fail', why: 'a Google file (application/vnd.google-apps.document), not an empty upload' });
+});
+
+test('glue: a file the person filed by hand is skipped with the folder it is in now', () => {
+  const g = glue({ f1: { parents: ['their-folder'] }, 'their-folder': {}, area: {} });
+  g.run(row());
+  assert.deepEqual(JSON.parse(JSON.stringify(g.calls)),
+    [['drive_move_skipped', { p_id: 'm1', p_why: 'not in inbox any more (moved by hand?)', p_parent_id: 'their-folder' }]]);
+});
+
+test('heartbeat: moved and trashed are reported only to a database that has the columns', () => {
+  const fnSrc = /\nfunction heartbeat_\([\s\S]*?\n}\n/.exec(CODE);
+  assert.ok(fnSrc, 'Code.gs has no top-level function heartbeat_');
+  const h = vm.createContext({ Date });
+  vm.runInContext(fnSrc[0] + '\nthis.heartbeat_ = heartbeat_;', h);
+  const base = { queued: 1, copied: 0, healed: 0, verified: 2, moved: 0, trashed: 0, errors: [] };
+  const old = JSON.parse(JSON.stringify(h.heartbeat_(Object.assign({ movesAvailable: false }, base))));
+  assert.equal('moved' in old || 'trashed' in old, false);
+  assert.equal(typeof old.finished_at, 'string');
+  const cur = JSON.parse(JSON.stringify(h.heartbeat_(Object.assign({}, base, { movesAvailable: true, moved: 3, trashed: 1 }))));
+  assert.equal(cur.moved, 3);
+  assert.equal(cur.trashed, 1);
+});
+
+test('glue: runDriveMoves_ on a database older than 0.13.0 returns quietly and marks moves unavailable', () => {
+  const fn = (name) => new RegExp('\\nfunction ' + name + '\\([\\s\\S]*?\\n}\\n').exec(CODE)[0];
+  const g = vm.createContext({ String, Error, MOVE_BATCH: 25,
+    sb_: () => { throw new Error('POST /rest/v1/rpc/drive_moves_to_run -> 404 {"code":"PGRST202"}'); } });
+  vm.runInContext(fn('runDriveMoves_') + '\nthis.run = runDriveMoves_;', g);
+  const stats = { moved: 0, trashed: 0, errors: [] };
+  g.run(stats);
+  assert.equal(stats.movesAvailable, false);
+  assert.equal(stats.errors.length, 0);
 });
 
 test('an unknown action or a trash with an unknown reason fails', () => {

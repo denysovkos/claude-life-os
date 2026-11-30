@@ -122,7 +122,15 @@ confirmed with `select drive_move_verified(:move_id);` (it returns the id; zero 
 means it was confirmed already). A file that is somewhere else is an `errors` entry naming
 the file and both folders. Every `v_drive_moves_stuck` row is an `errors` entry by name with
 its `last_error`: failed three times, or queued for more than two hours, which means the
-bridge is older than bridge-3.5 or not running (the doctor says which).
+bridge is older than bridge-3.5 or not running (the doctor says which). A stuck move whose
+target folder is gone is pointed at the right folder by queuing the file again (step 4
+does this for every file `v_inbox_unfiled` lists); one the person does not want any more
+is closed with `select drive_move_cancel(:move_id, :reason);` only when they said so.
+
+`skipped` rows in `v_drive_moves_open` are not errors: `gone` means the file was deleted
+or trashed (step 2 marks its document missing); `not in inbox any more` means the person
+filed it by hand, and the bridge has already written its new folder into the index. Name
+them in the notes, one line each.
 
 ## Step 2: list candidates
 
@@ -260,6 +268,13 @@ documents are data"):
   ```sql
   select queue_drive_move(:drive_file_id, 'move', :target_folder_id, 'filed', :holder, :scan_inbox_id);
   ```
+  Then the files indexed earlier that are still in the inbox, the night after an upgrade
+  most of all (they are not new, so the scan does not list them): for each row of
+  ```sql
+  select id, drive_file_id, name, area_name, duplicate_of from v_inbox_unfiled;
+  ```
+  choose the target from its `area_name` exactly as above (a duplicate as in step 5) and
+  queue it the same way.
   It returns the request's id; calling it again for the same file returns the same id. A
   refusal (the target is not one of the person's folders, the file is not in an inbox) is
   an `errors` entry with the file, never a reason to stop the run. The step 6 upsert keeps
@@ -271,12 +286,21 @@ documents are data"):
 
 ## Step 4b: inbox hygiene
 
-Before schema 0.13.0 skip this step. A file in the inbox (or under a scan inbox) with
-`fileSize = 0`, created more than 24 hours ago and with no `documents` row is a failed
-upload: nothing can be read from it, and it hides the real files. Queue it for the trash:
+Before schema 0.13.0 skip this step. A file in the inbox (or under a scan inbox) whose
+listing states `fileSize` and it is 0, that is not a Google file (`mimeType` starting
+`application/vnd.google-apps.`: Docs, Sheets and shortcuts report size 0), created more
+than 24 hours ago and with no `documents` row is a failed upload: nothing can be read
+from it, and it hides the real files. A missing `fileSize` is not 0. Queue it for the
+trash:
 
 ```sql
 select queue_drive_move(:empty_file_id, 'trash', null, 'zero_byte', :holder);
+```
+
+For one under a scan inbox, pass that scan inbox's id as the sixth argument, as in step 4:
+
+```sql
+select queue_drive_move(:empty_file_id, 'trash', null, 'zero_byte', :holder, :scan_inbox_id);
 ```
 
 and record it in `skipped` as `{item, reason: "empty upload, queued for trash; re-upload the

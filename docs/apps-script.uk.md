@@ -165,7 +165,7 @@ bridge-3.1 Google знову спитає дозволи: новий списо�
 | `No item with the given ID could be found` | скрипт працює під іншим акаунтом Google, ніж папки, або папку «Вхідні» видалено |
 | `You do not have permission to call …` / `Required permissions: …` | у кроці 3.7 лишився порожній прапорець: запустіть `install` ще раз і натисніть **Вибрати все** |
 | `Gmail read check failed` | цьому акаунту для читання вкладень потрібен повний доступ до Gmail: в `appsscript.json` замініть `https://www.googleapis.com/auth/gmail.readonly` на `https://mail.google.com/`, збережіть, запустіть `install` |
-| `move …: target … is not an allowed folder` | папки, яку вибрав розбір, більше немає серед ваших папок (перейменована, видалена або зник її рядок у `drive_folder_areas`): зіставте її знову в reconfigure, тоді doctor перезапустить запит |
+| `move …: target … is not an allowed folder` | папки, яку вибрав розбір, більше немає серед ваших папок (перейменована, видалена або зник її рядок у `drive_folder_areas`): зіставте її знову в reconfigure; наступний розбір Drive знову поставить файл у чергу до його папки, і це замінить застряглий запит |
 | `move …: not empty (… bytes)` / `younger than 24 hours` | файл, позначений як порожнє завантаження, має вміст або новий: у кошик він не йде. Нічого робити не треба; після трьох спроб doctor його назве |
 | `not on the allowlist` / `URL not allowed` | `SUPABASE_URL` не має вигляду `https://<project>.supabase.co`; для власного домену додайте рядок `https://<domain>/rest/v1/` у `urlFetchWhitelist` |
 

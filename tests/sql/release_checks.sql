@@ -224,7 +224,7 @@ begin
     from pg_proc p
     where p.pronamespace = 'public'::regnamespace and (p.proname like 'drive_move%' or p.proname = 'queue_drive_move')
       and has_function_privilege('service_role', p.oid, 'execute');
-    if s is distinct from 'drive_move_done(uuid,text), drive_move_failed(uuid,text), drive_move_skipped(uuid,text), drive_moves_to_run(integer)' then
+    if s is distinct from 'drive_move_done(uuid,text), drive_move_failed(uuid,text), drive_move_skipped(uuid,text,text), drive_moves_to_run(integer)' then
       raise exception 'the bridge key executes the wrong set of drive_move functions: %', s;
     end if;
     select count(*) into n from pg_proc p
