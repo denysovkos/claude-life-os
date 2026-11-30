@@ -103,5 +103,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: life-os-zip
-          path: dist/life-os.zip
+          path: |
+            dist/life-os.zip
+            dist/life-os.skill
           retention-days: 14

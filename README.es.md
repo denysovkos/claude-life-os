@@ -85,8 +85,10 @@ noche; la comprobación al final, para que el resumen de la mañana lo incluya t
 Eso es todo, unos 30 minutos. Más adelante, en cualquier momento, escribe
 **`life os doctor`**: revisa todo el sistema y te dice exactamente qué arreglar.
 
-**Actualizar:** descarga el nuevo `life-os.zip` y súbelo de la misma forma (si Claude no
-sustituye el skill, borra antes el antiguo). Después escribe `life os doctor`: aplica él
+**Actualizar:** descarga [life-os.skill](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill) (el mismo skill, empaquetado para
+actualizar), abre el skill instalado en **Settings → Capabilities → Skills** y sustitúyelo
+por ese archivo; las versiones anteriores quedan en su historial. Después escribe
+`life os doctor`: aplica él
 mismo las actualizaciones de la base de datos y las reglas nuevas.
 
 

@@ -64,7 +64,7 @@ jobs:
           ' CHANGELOG.md > section.md
           [ -s section.md ] || { echo "CHANGELOG.md has no section for $VERSION"; exit 1; }
           {
-            echo "**Install:** download [life-os.zip](https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/life-os.zip), then in Claude open Settings → Capabilities → Skills → Upload skill and choose it. Write \`set up life os\` in a new chat. Already installed: upload the new zip, then write \`life os doctor\`; it applies the database upgrade after showing you what changes."
+            echo "**Install:** download [life-os.zip](https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/life-os.zip), then in Claude open Settings → Capabilities → Skills → Upload skill and choose it. Write \`set up life os\` in a new chat. Already installed: download [life-os.skill](https://github.com/${GITHUB_REPOSITORY}/releases/download/v${VERSION}/life-os.skill) (the same skill, packaged for updating), open the installed skill in Settings → Capabilities → Skills and replace it with that file, then write \`life os doctor\`; it applies the database upgrade after showing you what changes."
             echo
             cat section.md
           } > notes.md
@@ -80,7 +80,7 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
         run: |
-          gh release create "v$VERSION" dist/life-os.zip \
+          gh release create "v$VERSION" dist/life-os.zip dist/life-os.skill \
             --target "$SHA" \
             --title "claude-life-os v$VERSION" \
             --notes-file notes.md \
