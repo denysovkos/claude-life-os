@@ -94,6 +94,54 @@ test('a sweepable staging copy is trashed whatever its size', () => {
     { act: 'trash', why: 'staging sweep' });
 });
 
+// The glue around the guard: runDriveMove_ and fileFacts_ against a small Drive fake.
+function glue(files) {
+  const calls = [];
+  const fn = (name) => new RegExp('\\nfunction ' + name + '\\([\\s\\S]*?\\n}\\n').exec(CODE)[0];
+  const node = (id) => {
+    const f = files[id];
+    if (!f) throw new Error('No item with the given ID could be found.');
+    const it = (ids) => { let i = 0; return { hasNext: () => i < ids.length, next: () => node(ids[i++]) }; };
+    return {
+      getId: () => id, getParents: () => it(f.parents || []), isTrashed: () => !!f.trashed,
+      getSize: () => f.size || 0, getDateCreated: () => new Date(f.created || 0),
+      moveTo: (folder) => { calls.push(['moveTo', id, folder.getId()]); f.parents = [folder.getId()]; },
+      setTrashed: (t) => { calls.push(['setTrashed', id, t]); f.trashed = t; },
+    };
+  };
+  const g = vm.createContext({
+    Date, Math, Error, String, calls,
+    DriveApp: { getFileById: node, getFolderById: node },
+    sb_: (method, p, body) => { calls.push([p.replace('/rest/v1/rpc/', ''), body]); return null; },
+  });
+  vm.runInContext(['moveDecision_', 'fileFacts_', 'iterIds_', 'runDriveMove_'].map(fn).join('\n')
+    + '\nthis.run = runDriveMove_;', g);
+  return { run: (row) => { const stats = { moved: 0, trashed: 0 }; g.run(row, stats); return JSON.parse(JSON.stringify(stats)); },
+           calls };
+}
+
+test('glue: a scan two folders below its scan inbox is moved, then reported done with the target', () => {
+  const g = glue({ f1: { parents: ['day'], size: 9 }, day: { parents: ['box'] }, box: { parents: ['scan'] }, scan: {}, area: {} });
+  const stats = g.run(row({ from_folder_id: 'scan', max_depth: 4 }));
+  assert.deepEqual(stats, { moved: 1, trashed: 0 });
+  assert.deepEqual(JSON.parse(JSON.stringify(g.calls)),
+    [['moveTo', 'f1', 'area'], ['drive_move_done', { p_id: 'm1', p_new_parent: 'area' }]]);
+});
+
+test('glue: an old empty upload is trashed; a missing file is reported skipped, not failed', () => {
+  const g = glue({ e1: { parents: ['inbox'], size: 0, created: NOW - 48 * HOUR }, inbox: {} });
+  assert.deepEqual(g.run(trashRow({ drive_file_id: 'e1' })), { moved: 0, trashed: 1 });
+  g.run(row({ id: 'm2', drive_file_id: 'nope' }));
+  assert.deepEqual(JSON.parse(JSON.stringify(g.calls.slice(1))),
+    [['drive_move_done', { p_id: 'm1', p_new_parent: null }], ['drive_move_skipped', { p_id: 'm2', p_why: 'gone' }]]);
+});
+
+test('glue: a refused row throws, so runDriveMoves_ records it as failed', () => {
+  const g = glue({ f1: { parents: ['inbox'] }, inbox: {} });
+  assert.throws(() => g.run(row({ target_folder_id: 'attacker' })), /not an allowed folder/);
+  assert.equal(g.calls.length, 0);
+});
+
 test('an unknown action or a trash with an unknown reason fails', () => {
   assert.equal(decide(row({ action: 'rename' }), facts()).act, 'fail');
   assert.equal(decide(trashRow({ reason: 'filed' }), facts({ size: 0 })).act, 'fail');
