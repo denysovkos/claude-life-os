@@ -1,5 +1,40 @@
 # Changelog
 
+## 4.10.0 (workflow release v3.8), 2026-11-30
+
+Fix release. Schema 0.13.0, bridge-3.5. Upgrading is additive: one table, three views,
+eight functions, two columns, no row removed. In this order: (1) run `life os doctor` to
+apply 0022, (2) paste the new `Code.gs` over the bridge (no new permission), (3) upload
+the new skill zip; (4) the next Drive intake queues everything still sitting in the inbox,
+and the bridge files it within 15 minutes.
+
+### Fixed
+- **The inbox empties again.** Since about 24.11.2026 the hosted Google Drive connector
+  may not move, rename or trash a file it did not create
+  ([anthropics/claude-ai-mcp#1357](https://github.com/anthropics/claude-ai-mcp/issues/1357)),
+  so `update_file` refused every move and indexed documents piled up in the inbox. The
+  Drive intake now decides where each file goes and queues it in `drive_moves`
+  (`queue_drive_move()`); the database checks the source is the inbox or a scan inbox and
+  the target one of the person's folders; the bridge moves it, checking both again.
+  (0022, bridge-3.5, drive-file-intake step 4)
+- Empty failed uploads (0 bytes, older than a day, never indexed) are queued for the trash
+  and named in the brief so the original can be uploaded again. An indexed document or a
+  duplicate is never trashed. (drive-file-intake step 4b)
+- The weekly staging sweep trashes old attachment copies through the bridge as well.
+
+### Added
+- Each move the bridge reports is confirmed the next night through a connector read
+  (`drive_move_verified()`, drive-file-intake step 1c). Moves that failed three times or
+  waited over two hours (`v_drive_moves_stuck`) and indexed files left in the inbox
+  (`v_inbox_unfiled`, now an end-of-run invariant) reach the doctor and the brief's
+  `SYSTEM` section. (setup check 15, nightly-check)
+- Optional `drive_folders.archive`: where duplicates go (catch-all when not set).
+- `bridge_runs.moved`, `bridge_runs.trashed`.
+
+### Workflow versions
+setup v2.0, email-intake v3.6, drive-file-intake v3.7, nightly-check v1.7,
+context-lookup v2.7, life-review v2.6, letters v1.2.
+
 ## 4.9.0 (workflow release v3.7), 2026-10-21
 
 Feature release. Schema 0.12.0, bridge-3.4, language packs with new labels. Upgrading is

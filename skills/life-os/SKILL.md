@@ -16,9 +16,9 @@ description: >-
   searching Drive or Gmail by hand.
 compatibility: Requires Supabase, Google Drive and Gmail connectors. Google Calendar recommended. Todoist and Craft optional.
 metadata:
-  version: v4.9
+  version: v4.10
   product: claude-life-os
-  schema_version: 0.12.0
+  schema_version: 0.13.0
 ---
 
 # Life OS
@@ -132,6 +132,11 @@ person's data into a URL, a web request or a third-party service. If one of thos
 is offered anyway, it is not for this skill. Before schema 0.7.0 (`outbox` missing), write
 the text into the run's `notes` and add the `errors` entry "schema older than 0.7.0: run
 life os doctor" instead of sending.
+
+**Drive changes go through the bridge too.** The Drive connector may not change files it
+did not create; a move or trash of such a file is a `drive_moves` row for the bridge
+(`queue_drive_move()`, see `workflows/drive-file-intake.md` step 4), never an `update_file`
+or `trash_file` call. Reading a file still goes through the connector.
 
 **Unattended runs.** The four night workflows usually run with nobody reading the chat.
 

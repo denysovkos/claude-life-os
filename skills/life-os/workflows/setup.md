@@ -1,6 +1,6 @@
 # Life OS setup
 
-Workflow `setup` v1.9 of the `life-os` skill: install, doctor, reconfigure. The shared rules in
+Workflow `setup` v2.0 of the `life-os` skill: install, doctor, reconfigure. The shared rules in
 `../SKILL.md` apply; this file adds what is specific to this workflow.
 
 Three modes. Pick from what the person said; if unclear, ask.
@@ -37,7 +37,7 @@ Code, routines), `assets/` does not exist and the same files are at the reposito
 `supabase/migrations`, `supabase/seed`, `packs`, `apps-script`, `docs`.
 
 ```
-assets/migrations/0001_tables.sql … 0021_letter_explainer.sql
+assets/migrations/0001_tables.sql … 0022_drive_moves.sql
 assets/seed/document_types.sql
 assets/packs/lang/<locale>/{dossier,folders,keywords,formats}.json
 assets/packs/region/<code>/{rules.json,classification_rules.sql}
@@ -141,7 +141,7 @@ Apply in this order with `apply_migration`, each named after its file without `.
 0011_mcp_safe_writes, 0012_notice_periods, 0013_watchdog_and_snapshot,
 0014_successors_binder_folders, 0015_audits_health_invariants, 0016_security_hardening,
 0017_household_members, 0018_letters, 0019_meaning_search,
-0020_task_lifecycle, 0021_letter_explainer
+0020_task_lifecycle, 0021_letter_explainer, 0022_drive_moves
 ```
 
 Then run `assets/seed/document_types.sql` with `execute_sql` (or as migration
@@ -152,9 +152,9 @@ region pack was chosen. Stop at the first error, show it, and look for it in
 Verify:
 
 ```sql
-select value from life_settings where key = 'schema_version';            -- "0.12.0"
-select count(*) from pg_tables where schemaname = 'public';              -- 42
-select count(*) from pg_views  where schemaname = 'public';              -- 47
+select value from life_settings where key = 'schema_version';            -- "0.13.0"
+select count(*) from pg_tables where schemaname = 'public';              -- 43
+select count(*) from pg_views  where schemaname = 'public';              -- 50
 select count(*) from document_types;                                     -- 43
 select jobname, schedule, active from cron.job;                          -- nightly-derivations
 ```
@@ -358,7 +358,7 @@ from bridge_runs order by started_at desc limit 1;
 ```
 
 A row from the last few minutes with `finished_at` set, `errors = []` and
-`script_version = 'bridge-3.4'` means the bridge works. Say so plainly.
+`script_version = 'bridge-3.5'` means the bridge works. Say so plainly.
 
 No row at all: `install` did not reach the database. Ask what the log said. Common:
 
@@ -444,14 +444,14 @@ the installed versions:
 
 ```sql
 insert into skill_revisions (skill_name, version, change_type, summary)
-values ('life-os', 'v4.9', 'baseline', 'installed'),
-       ('setup', 'v1.9', 'baseline', 'installed with life-os v4.9'),
-       ('email-intake', 'v3.6', 'baseline', 'installed with life-os v4.9'),
-       ('drive-file-intake', 'v3.6', 'baseline', 'installed with life-os v4.9'),
-       ('nightly-check', 'v1.6', 'baseline', 'installed with life-os v4.9'),
-       ('context-lookup', 'v2.7', 'baseline', 'installed with life-os v4.9'),
-       ('life-review', 'v2.6', 'baseline', 'installed with life-os v4.9'),
-       ('letters', 'v1.2', 'baseline', 'installed with life-os v4.9');
+values ('life-os', 'v4.10', 'baseline', 'installed'),
+       ('setup', 'v2.0', 'baseline', 'installed with life-os v4.10'),
+       ('email-intake', 'v3.6', 'baseline', 'installed with life-os v4.10'),
+       ('drive-file-intake', 'v3.7', 'baseline', 'installed with life-os v4.10'),
+       ('nightly-check', 'v1.7', 'baseline', 'installed with life-os v4.10'),
+       ('context-lookup', 'v2.7', 'baseline', 'installed with life-os v4.10'),
+       ('life-review', 'v2.6', 'baseline', 'installed with life-os v4.10'),
+       ('letters', 'v1.2', 'baseline', 'installed with life-os v4.10');
 ```
 
 Finish with doctor mode, then a three-line summary: what runs when, where the emergency
@@ -535,8 +535,10 @@ apply a fix without the person saying yes.
 8. **Night schedule**: `select * from v_intake_watchdog;` has a row per nightly job,
    `nightly-check` included; a job with `runs_7d = 0` was never scheduled.
 9. **Bridge**: `select started_at, errors, script_version from bridge_runs order by started_at desc limit 5;`
-   Errors in the last runs, or a `script_version` other than `bridge-3.4`. An older
-   bridge keeps working, but before bridge-3.4 it writes no letter explanations, before
+   Errors in the last runs, or a `script_version` other than `bridge-3.5`. An older
+   bridge keeps working, but before bridge-3.5 it files nothing out of the inbox (from
+   schema 0.13.0 the Drive intake only queues moves, so the inbox fills up: check 15),
+   before bridge-3.4 it writes no letter explanations, before
    bridge-3.3 it renders no letters, and before
    bridge-3.2 it does not deliver the outbox either (without a task app no brief
    arrives). From bridge-3.2 the fix is only to paste the new `assets/apps-script/Code.gs`
@@ -614,6 +616,23 @@ apply a fix without the person saying yes.
    never closes a task it cannot account for. A finding among them that still matters
    becomes an `improvement_proposals` row before its task is completed, so it reaches the
    next monthly review.
+15. **Filing** (from schema 0.13.0): the hosted Drive connector cannot move files it did
+   not create (anthropics/claude-ai-mcp#1357), so the bridge files the inbox.
+   ```sql
+   select script_version from bridge_runs order by started_at desc limit 1;    -- bridge-3.5
+   select drive_file_id, name, action, reason, status, attempts, last_error from v_drive_moves_stuck;  -- empty
+   select count(*) from v_inbox_unfiled;                                        -- 0
+   ```
+   A schema older than 0.13.0 is check 2's upgrade. A latest `script_version` older than
+   `bridge-3.5` is a problem: queued moves wait forever. The fix is to paste the new
+   `assets/apps-script/Code.gs` over the old code (no new permission; `docs/apps-script.md`,
+   "Updating the code later"). A `v_drive_moves_stuck` row queued for hours with a current
+   bridge means the bridge is not running (check 9); one that failed three times names the
+   reason in `last_error` (a target folder that was deleted, a file the person moved by
+   hand). Once fixed, let it retry:
+   `update drive_moves set attempts = 0 where status = 'failed' returning id;`
+   `v_inbox_unfiled` above zero after a Drive intake ran means that run did not queue its
+   files: a warning; the next run queues them.
 
 The fixes for recurring patterns are in `assets/docs/troubleshooting.md`; use the same
 wording. Order the answer by severity: anything that can make a hard
