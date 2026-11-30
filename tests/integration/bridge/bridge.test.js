@@ -103,7 +103,7 @@ test('install checks access, creates exactly one 15-minute trigger, and writes a
   assert.equal(w.triggers[0].fn, 'run');
   assert.equal(w.triggers[0].every, 15);
   const [hb] = rows(`select script_version, finished_at is not null as finished, errors from bridge_runs order by started_at desc limit 1`);
-  assert.deepEqual(hb, { script_version: 'bridge-3.4', finished: true, errors: [] });
+  assert.deepEqual(hb, { script_version: 'bridge-3.5', finished: true, errors: [] });
 });
 
 test('a URL outside the allowlist is refused by Apps Script itself', () => {

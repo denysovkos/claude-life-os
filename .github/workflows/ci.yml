@@ -27,6 +27,11 @@ jobs:
           python-version: "3.12"
       - name: Pack contracts and release consistency
         run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: The bridge's own check of each Drive move (moveDecision_, no Apps Script)
+        run: node --test tests/bridge_move_decision.test.js
 
   database:
     name: Database (fresh install, rules, features, upgrade)

@@ -191,9 +191,13 @@ $$;
 
 create or replace function public.drive_moves_to_run(p_limit integer default 25)
 returns table(id uuid, drive_file_id text, action text, reason text, from_folder_id text, target_folder_id text,
-              attempts integer, allowed_from text[], allowed_targets text[])
+              attempts integer, max_depth integer, allowed_from text[], allowed_targets text[])
 language sql stable security definer set search_path to 'public' as $$
+  -- max_depth: how many folder levels the bridge may walk up from the file to find
+  -- from_folder_id. 0 for the inbox (the file must sit directly in it), 4 for a scan inbox
+  -- (Dropscan writes into Dropscan/<scanbox>/<date>/).
   select m.id, m.drive_file_id, m.action, m.reason, m.from_folder_id, m.target_folder_id, m.attempts,
+         case when m.from_folder_id = setting('drive_folders') ->> 'inbox' then 0 else 4 end,
          drive_move_allowed_from(), drive_move_allowed_targets()
   from drive_moves m
   where m.status = 'queued' or (m.status = 'failed' and m.attempts < 3)

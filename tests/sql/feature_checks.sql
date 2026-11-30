@@ -457,7 +457,7 @@ begin
     select count(*) into n from v_inbox_unfiled where id = doc;
     if n <> 0 then raise exception 'a queued document is still listed as unfiled'; end if;
     select count(*) into n from drive_moves_to_run(25) r
-    where r.id = m and r.from_folder_id = tag || '-inbox'
+    where r.id = m and r.from_folder_id = tag || '-inbox' and r.max_depth = 0
       and r.allowed_from @> array[tag || '-inbox', tag || '-scan']
       and r.allowed_targets @> array[tag || '-area', tag || '-catch', tag || '-arch'];
     if n <> 1 then raise exception 'drive_moves_to_run does not hand the bridge the row with its allow-lists'; end if;
@@ -532,6 +532,9 @@ begin
     m := queue_drive_move(tag || '-scan1', 'move', tag || '-area', 'filed', 'fc', tag || '-scan');
     select count(*) into n from drive_moves where id = m and from_folder_id = tag || '-scan';
     if n <> 1 then raise exception 'a scan-inbox document was not queued from its scan inbox'; end if;
+    -- only a scan inbox may be walked up to; the inbox itself never
+    select count(*) into n from drive_moves_to_run(25) r where r.id = m and r.max_depth = 4;
+    if n <> 1 then raise exception 'the bridge may not walk up to a scan inbox'; end if;
     begin
       perform queue_drive_move(tag || '-filed', 'move', tag || '-catch', 'filed', 'fc', tag || '-inbox');
       raise exception 'the inbox was accepted as an ancestor of a filed document';
