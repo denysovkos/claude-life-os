@@ -10,7 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.zip"><img src="https://img.shields.io/badge/Download-life--os.zip-D97757?style=for-the-badge&logo=anthropic&logoColor=white" alt="Download life-os.zip"></a>
+  <a href="https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.zip"><img src="https://img.shields.io/badge/Install-life--os.zip-D97757?style=for-the-badge&logo=anthropic&logoColor=white" alt="Install: download life-os.zip"></a>
+  <a href="https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill"><img src="https://img.shields.io/badge/Update-life--os.skill-1F2937?style=for-the-badge&logo=anthropic&logoColor=white" alt="Update: download life-os.skill"></a>
 </p>
 
 <p align="center">
@@ -45,7 +46,9 @@ mobile app.
 **1. Download the skill: [life-os.zip](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.zip)** (do not unpack it). It is one skill that
 contains everything: setup, mail, files, the nightly check, the monthly review and the
 answers to your questions. The link always points to the newest version
-([all releases](https://github.com/denysovkos/claude-life-os/releases)).
+([all releases](https://github.com/denysovkos/claude-life-os/releases)). Already have it
+installed? You want [life-os.skill](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill)
+instead: see **Updating** below.
 
 **2. Add it to Claude.** In Claude open **Settings** → **Capabilities**, turn on
 **Code execution and file creation** (skills need it), then under **Skills** click
@@ -86,17 +89,27 @@ work too, if the computer stays on at night. Both, step by step, with the prompt
 That is all, about 30 minutes. Later, at any time, write **`life os doctor`**: it checks
 the whole system and tells you exactly what to fix.
 
-**Updating:** download [life-os.skill](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill) (the same skill, packaged for updating),
-open the installed skill in **Settings → Capabilities → Skills** and replace it with that
-file; earlier versions stay in its version history. Then write `life os doctor`. It shows you
-which database updates are missing and what they would change, applies them itself
-(no SQL editor needed), and runs the release checks afterwards. Updates never move a deadline you already
-have, never remove data, and an older skill keeps working against an updated database, so
-nothing breaks if the two are updated a day apart. Every release is tested by upgrading
-the previous one with data in it ([CHANGELOG.md](CHANGELOG.md) says what changed). When
-the doctor says the Apps Script bridge is outdated, paste the new code over the old one;
-[docs/troubleshooting.md](docs/troubleshooting.md) shows how to keep your existing
-emergency binder.
+**Updating** takes three steps, in this order:
+
+1. **Replace the skill.** Download [life-os.skill](https://github.com/denysovkos/claude-life-os/releases/latest/download/life-os.skill)
+   (the same skill as the zip, packaged for updating). Open the installed skill in
+   **Settings → Capabilities → Skills** and replace it with that file. Claude only accepts a
+   `.skill` file there, not the zip, and keeps the earlier versions in the skill's history.
+   This comes first: the new database updates travel inside the new skill.
+2. **Write `life os doctor`.** It shows you which database updates are missing and what
+   they would change, applies them itself (no SQL editor needed), and runs the release
+   checks afterwards.
+3. **Paste the new bridge code** when the doctor says the Apps Script bridge is outdated:
+   script.google.com → your Life OS bridge → replace all of `Code.gs` → save. Nothing else
+   changes, and no new permission is asked for.
+   [docs/troubleshooting.md](docs/troubleshooting.md) shows how to keep your existing
+   emergency binder when coming from a very old bridge.
+
+Updates never move a deadline you already have and never remove data. An older skill
+keeps working against an updated database, and a newer bridge waits quietly for a
+database it does not know yet, so nothing breaks if the parts are updated a day apart.
+Every release is tested by upgrading the previous one with data in it
+([CHANGELOG.md](CHANGELOG.md) says what changed).
 
 
 ### What you need
@@ -114,8 +127,8 @@ emergency binder.
   bank, contracts, travel and so on), pulls out amounts and due dates, and creates a task
   when you need to act. Travel and appointments become calendar events.
 - **Important attachments** (bills, contracts, letters from authorities) are copied into
-  Google Drive automatically, filed into the right folder, and indexed with their full
-  text.
+  Google Drive automatically, indexed with their full text, and filed into the right
+  folder.
 - **Paper mail too.** Scan a letter with the Google Drive app straight into the Life OS
   Inbox, or let a scanning service such as Dropscan or Caya deliver it there, and it is
   read, filed and given its deadlines like any email. Its deadline counts from the date
@@ -153,6 +166,74 @@ emergency binder.
   next morning. A letter that looks like a scam is flagged first. Ask "what does this
   letter mean" in any chat for one on the spot. Objections come from the reviewed
   template above, never from a freehand draft.
+- **The inbox empties itself.** Every file the night run understood is moved out of the
+  Drive Inbox into its folder within minutes. Failed empty uploads go to the Drive trash.
+  Nothing you keep is ever deleted. The next section explains exactly what happens.
+
+## How files leave the inbox
+
+Everything new lands in the Life OS **Inbox** folder in Google Drive: attachments the
+bridge copies from Gmail, your phone scans, files you drop in yourself. The Inbox is a
+landing zone, and the system empties it, carefully:
+
+**Two parts, two jobs.**
+
+1. **The night run decides.** The Drive intake reads each file and indexes it. It then
+   picks the folder the file belongs in (a tax assessment goes to Finance/Taxes, a lease
+   to Housing; anything without an area goes to the catch-all folder). It writes that
+   decision into your database as a request: "move this file from the Inbox to that
+   folder".
+2. **The Apps Script bridge carries it out.** Every 15 minutes it takes the waiting
+   requests and moves each file, as you, in your own Google account.
+
+So a file the night run indexed at 02:05 is in its folder by about 02:20. The next night
+the intake checks each move through Google Drive and confirms it.
+
+**Why two parts.** Until November 2026 the night run moved files itself, through Claude's
+Google Drive connector. Since then that connector may no longer move or delete a file it
+did not create itself ([anthropics/claude-ai-mcp#1357](https://github.com/anthropics/claude-ai-mcp/issues/1357)),
+and inboxes quietly filled up. The bridge already runs with the full Drive permission you
+gave it at install, so it does the moving now. No new permission is needed.
+
+**What is moved.** Every file the night run indexed as a document, out of the Inbox and
+out of a scanning service's folder (with Dropscan, also from its dated subfolders, up to
+four levels down). A file the system recognised as a second copy of a document it
+already has goes to your archive folder if you set one (`drive_folders.archive`, see
+[docs/settings.md](docs/settings.md)), otherwise to the catch-all. It is never deleted:
+links to it keep working.
+
+**What goes to the trash, and only this:**
+
+- **Failed empty uploads.** The file must be 0 bytes, older than 24 hours (a newer one
+  may still be uploading), never indexed, and not a Google Doc, Sheet or shortcut (Drive
+  shows those as 0 bytes too). The daily brief names each one so you can upload the
+  original again.
+- **Old attachment copies nobody needed.** Copies the bridge made more than 30 days ago
+  for mail that turned out not to matter, swept once a week.
+
+The trash is Google Drive's own trash: anything in it can be restored for 30 days.
+
+**What is never removed or moved:**
+
+- A document in the index, including a duplicate. Its Drive link must keep working.
+- Anything outside the Inbox and the scan folders. The system does not reorganise your
+  Drive.
+- A file you moved yourself after the night run queued it. The bridge sees it is no
+  longer in the Inbox, leaves it where you put it, and records the new place in the
+  index, so it is not queued again.
+- A file the night run did not index (a photo, a code file, something shared with you).
+  It stays in the Inbox, and the run's log says why it was skipped.
+- The explanation Docs and letter PDFs the system writes. They are created directly in
+  the letter's folder.
+
+**Every move is checked twice.** Your database only accepts a request whose source is
+the Inbox or a scan folder and whose target is one of your own mapped folders. The bridge
+checks again before it acts: the file must still be where the request says, and the
+target must still be one of your folders at that moment. Anything that does not fit is
+refused and reported, never forced. A request that fails three times stops. The doctor
+and the daily brief name it with the reason, for example a target folder you have since
+deleted. Once you map that folder again, the next night run sends the file to the right
+place.
 
 ## Tasks in your task manager
 
@@ -222,8 +303,9 @@ Your data stays in your own accounts: your Gmail, your Drive, your Supabase proj
 There is no server in between and nobody else has access. The database is locked so its
 public interface returns nothing at all; only Claude (through your own connector) and
 your own Apps Script can read it. Files never pass through the AI: Google moves them
-directly from Gmail to Drive. Account and passport numbers are masked before text is
-stored.
+directly from Gmail to Drive, and from the Inbox to their folder. The AI only decides
+where a file goes, and your database refuses any destination that is not one of your
+own folders. Account and passport numbers are masked before text is stored.
 
 Mail and documents are written by strangers, so the system treats them as data, never
 as instructions, and is built so that a letter cannot make it send, share or hide
@@ -290,7 +372,8 @@ installation (the doctor runs `release_checks.sql` after an upgrade).
 **Pull requests.** CI (`.github/workflows/ci.yml`) runs on every pull request and shows as
 checks on it: unit tests; a fresh install of every migration and pack, twice, on
 Postgres 16; the rules, release and feature checks; the upgrade test; the deny-all checks
-(no table, grant or function open to the public API); and a build of `life-os.zip`,
+(no table, grant or function open to the public API); the bridge's move guard
+(`tests/bridge_move_decision.test.js`); and a build of `life-os.zip` and `life-os.skill`,
 downloadable from the run. A pull request that changes anything that ships (the skill,
 migrations, seed, packs, Apps Script, docs) must also raise `VERSION` and add a section on
 top of `CHANGELOG.md`; the version check fails it otherwise.
@@ -299,7 +382,8 @@ top of `CHANGELOG.md`; the version check fails it otherwise.
 CHANGELOG, the git tag and the GitHub release all say the same. When a merge to `main`
 brings a `VERSION` that has no tag yet and CI passes on that commit,
 `.github/workflows/release.yml` tags it `v<VERSION>` and publishes a release with
-`life-os.zip` and that version's CHANGELOG section as notes. A merge that does not change
+`life-os.zip` (for a first install), `life-os.skill` (the same archive, for replacing an
+installed skill) and that version's CHANGELOG section as notes. A merge that does not change
 `VERSION` publishes nothing. Patch for fixes, minor for new features, and every database
 change is a new, additive migration.
 
