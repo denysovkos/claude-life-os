@@ -15,6 +15,30 @@ your own Google account every 15 minutes, whether Claude is running or not. It:
 6. turns a cancellation or objection letter you approved in Claude into a PDF, saves it
    next to the contract or decision in Drive, and mails it to you with the PDF attached.
    You send it; the bridge never sends a letter anywhere else.
+7. writes the explanation of each letter from an authority into a Google Doc next to the
+   letter,
+8. files your inbox (bridge-3.5): it moves each file the Drive intake indexed out of the
+   inbox into the folder the intake chose, and trashes empty failed uploads. Since
+   November 2026 Claude's Drive connector may not move a file it did not create
+   ([anthropics/claude-ai-mcp#1357](https://github.com/anthropics/claude-ai-mcp/issues/1357)),
+   so this part runs here, as you.
+
+### Filing: what the bridge may and may not do
+
+The Drive intake decides where each file goes and writes one request per file to the
+database (`drive_moves`); the database refuses any request outside your own folders. Every
+15 minutes the bridge takes up to 25 of them and checks each again before it acts:
+
+- the file must still be in the inbox (or, for a scan inbox such as Dropscan's, up to four
+  folders below it). A file you moved by hand is left where it is and reported as skipped;
+- a move goes only to one of your mapped area folders, the catch-all, or the optional
+  archive folder (`drive_folders.archive`), as the database lists them at that moment;
+- a trash is only ever an empty file (0 bytes, older than a day, never indexed) or an
+  old copy the attachment sweep offers. An indexed document, a duplicate included, is
+  never trashed;
+- a request that fails three times stops and shows up in the doctor and the daily brief.
+
+It has no filing rules of its own: there is nothing to configure here.
 
 You do not edit the code. Everything it needs to know (which folder, which time zone,
 which kinds of mail) it reads from your database. The only two things you give it are
@@ -100,7 +124,7 @@ database.
 | Google asks to | Because the script |
 |---|---|
 | View your email messages and settings | reads the attachments of mail the intake marked as important. Read-only: the script cannot change, send or delete mail through Gmail |
-| See, edit, create and delete all of your Google Drive files | creates the attachment copies in your inbox folder and checks they still exist |
+| See, edit, create and delete all of your Google Drive files | creates the attachment copies in your inbox folder, checks they still exist, and files indexed documents out of the inbox (`moveTo`, `setTrashed` for empty uploads) |
 | See, edit, create and delete all your Google Docs documents | writes the Emergency binder document |
 | Send email as you | sends you, and only you, the alerts, the brief and the review (`MailApp`, always to your own address) |
 | See your primary Google Account email address | finds that address, so mail goes nowhere else |
@@ -121,7 +145,10 @@ Supabase project.
 
 When a new version of `Code.gs` is released: open the project, replace the whole content
 of `Code.gs` with the new one, do the same for `appsscript.json` (steps 6 and 7 above),
-save, and run `install` once more. Coming from bridge-3.2 or 3.3, only `Code.gs` changes
+save, and run `install` once more. Coming from bridge-3.4, paste `Code.gs` and nothing
+else: bridge-3.5 files the inbox with the Drive permission it already has, and needs
+database schema 0.13.0 (until then it skips the step quietly). Coming from bridge-3.2 or
+3.3, only `Code.gs` changes
 (bridge-3.3 renders letters and bridge-3.4 writes letter explanations, both with the
 permissions it already has). Coming from
 bridge-3.1, Google asks for permissions again: the new list is shorter. Script properties and
@@ -139,6 +166,8 @@ step 3.
 | `No item with the given ID could be found` | the script runs under another Google account than the folders, or the inbox folder was deleted |
 | `You do not have permission to call …` / `Required permissions: …` | a box was unticked in step 3.7: run `install` again and tick **Select all** |
 | `Gmail read check failed` | this account needs the full Gmail scope to read attachments: in `appsscript.json` replace `https://www.googleapis.com/auth/gmail.readonly` with `https://mail.google.com/`, save, run `install` |
+| `move …: target … is not an allowed folder` | the folder the intake chose is no longer one of your mapped folders (renamed or deleted, or its `drive_folder_areas` row is gone): map it again in setup's reconfigure; the next Drive intake queues the file to its folder again, which takes over the stuck request |
+| `move …: not empty (… bytes)` / `younger than 24 hours` | a file queued as an empty upload has content or is new: it is not trashed. Nothing to do; it stops after three tries and the doctor names it |
 | `not on the allowlist` / `URL not allowed` | `SUPABASE_URL` is not a `https://<project>.supabase.co` address; a custom domain needs its own `https://<domain>/rest/v1/` line in `urlFetchWhitelist` |
 
 More in [troubleshooting.md](troubleshooting.md).

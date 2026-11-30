@@ -435,6 +435,226 @@ begin
     if n <> 0 then raise exception 'explain_letter_types is ignored'; end if;
   end if;
 
+  -- 16. inbox filing through the bridge (schema 0.13.0) ------------------------------------
+  if to_regclass('public.drive_moves') is not null then
+    update life_settings set value = jsonb_build_object('inbox', tag || '-inbox', 'catch_all', tag || '-catch',
+      'archive', tag || '-arch', 'emergency', null, 'backups', null, 'scan_inboxes', jsonb_build_array(tag || '-scan'))
+    where key = 'drive_folders';
+    insert into drive_folder_areas (drive_folder_id, folder_path, area_name, para_category)
+    values (tag || '-area', 'Life OS/' || tag, tag || ' Area', 'area');
+    insert into documents (drive_file_id, name, drive_url, status, drive_parent_id, last_intake_at)
+    values (tag || '-in1', tag || ' inbox doc', 'https://example.invalid/in1', 'current', tag || '-inbox', clock_timestamp())
+    returning id into doc;
+
+    -- an indexed inbox document with no open move is unfiled; queuing it files it
+    select count(*) into n from v_inbox_unfiled where id = doc;
+    if n <> 1 then raise exception 'v_inbox_unfiled misses an indexed inbox document'; end if;
+    m := queue_drive_move(tag || '-in1', 'move', tag || '-area', 'filed', 'fc');
+    if m is null then raise exception 'queue_drive_move returned no id'; end if;
+    if queue_drive_move(tag || '-in1', 'move', tag || '-area', 'filed', 'fc') is distinct from m then
+      raise exception 'a second request for the same file opened a second row';
+    end if;
+    select count(*) into n from v_inbox_unfiled where id = doc;
+    if n <> 0 then raise exception 'a queued document is still listed as unfiled'; end if;
+    select count(*) into n from drive_moves_to_run(25) r
+    where r.id = m and r.from_folder_id = tag || '-inbox' and r.max_depth = 0
+      and r.allowed_from @> array[tag || '-inbox', tag || '-scan']
+      and r.allowed_targets @> array[tag || '-area', tag || '-catch', tag || '-arch'];
+    if n <> 1 then raise exception 'drive_moves_to_run does not hand the bridge the row with its allow-lists'; end if;
+    -- a new target replaces the target of a queued row, still one row
+    if queue_drive_move(tag || '-in1', 'move', tag || '-catch', 'filed', 'fc') is distinct from m then
+      raise exception 're-targeting a queued move opened a second row';
+    end if;
+    select target_folder_id into s from drive_moves where id = m;
+    if s is distinct from tag || '-catch' then raise exception 'a queued move kept its old target: %', s; end if;
+
+    -- refused: a target outside the areas, a document outside the inbox, trash of an index row
+    begin
+      perform queue_drive_move(tag || '-in1', 'move', tag || '-elsewhere', 'filed', 'fc');
+      raise exception 'a move to an unknown folder was accepted';
+    exception when raise_exception then
+      if sqlerrm not like '%not an area folder%' then raise; end if;
+    end;
+    insert into documents (drive_file_id, name, drive_url, status, drive_parent_id, last_intake_at)
+    values (tag || '-filed', tag || ' filed doc', 'https://example.invalid/f', 'current', tag || '-area', clock_timestamp())
+    returning id into perm;
+    begin
+      perform queue_drive_move(tag || '-filed', 'move', tag || '-catch', 'filed', 'fc');
+      raise exception 'a document outside the inbox was queued';
+    exception when raise_exception then
+      if sqlerrm not like '%not in the inbox%' then raise; end if;
+    end;
+    begin
+      perform queue_drive_move(tag || '-in1', 'trash', null, 'zero_byte', 'fc');
+      raise exception 'an indexed document was queued for trash';
+    exception when raise_exception then
+      if sqlerrm not like '%never trash an indexed document%' then raise; end if;
+    end;
+    insert into documents (drive_file_id, name, drive_url, status, drive_parent_id, duplicate_of, last_intake_at)
+    values (tag || '-dup', tag || ' dup', 'https://example.invalid/d', 'to_archive', tag || '-inbox', doc, clock_timestamp());
+    begin
+      perform queue_drive_move(tag || '-dup', 'trash', null, 'zero_byte', 'fc');
+      raise exception 'a duplicate was queued for trash';
+    exception when raise_exception then
+      if sqlerrm not like '%never trash an indexed document%' then raise; end if;
+    end;
+    -- a duplicate goes to the archive folder, not to an area
+    begin
+      perform queue_drive_move(tag || '-dup', 'move', tag || '-area', 'duplicate', 'fc');
+      raise exception 'a duplicate was filed into an area';
+    exception when raise_exception then
+      if sqlerrm not like '%duplicate goes to%' then raise; end if;
+    end;
+    perform queue_drive_move(tag || '-dup', 'move', tag || '-arch', 'duplicate', 'fc');
+
+    -- an empty failed upload nobody indexed may be trashed; a staged attachment may not
+    m := queue_drive_move(tag || '-empty', 'trash', null, 'zero_byte', 'fc');
+    select count(*) into n from drive_moves where id = m and from_folder_id = tag || '-inbox' and document_id is null;
+    if n <> 1 then raise exception 'a zero-byte trash was not queued from the inbox'; end if;
+    insert into attachment_staging (gmail_message_id, filename, drive_file_id, drive_url, saved_at)
+    values (tag || '-m3', 'c.pdf', tag || '-staged', 'https://example.invalid/s3', now());
+    begin
+      perform queue_drive_move(tag || '-staged', 'trash', null, 'zero_byte', 'fc');
+      raise exception 'zero-byte trash accepted for a file the bridge re-copies';
+    exception when raise_exception then
+      if sqlerrm not like '%staged attachment%' then raise; end if;
+    end;
+
+    -- a scan in a dated subfolder is moved from its scan inbox, which the bridge walks up to
+    insert into documents (drive_file_id, name, drive_url, status, drive_parent_id, last_intake_at)
+    values (tag || '-scan1', tag || ' scan', 'https://example.invalid/sc', 'current', tag || '-scan-2026-11', clock_timestamp());
+    begin
+      perform queue_drive_move(tag || '-scan1', 'move', tag || '-area', 'filed', 'fc');
+      raise exception 'a document in an unknown folder was queued without its scan inbox';
+    exception when raise_exception then
+      if sqlerrm not like '%not in the inbox%' then raise; end if;
+    end;
+    m := queue_drive_move(tag || '-scan1', 'move', tag || '-area', 'filed', 'fc', tag || '-scan');
+    select count(*) into n from drive_moves where id = m and from_folder_id = tag || '-scan';
+    if n <> 1 then raise exception 'a scan-inbox document was not queued from its scan inbox'; end if;
+    -- only a scan inbox may be walked up to; the inbox itself never
+    select count(*) into n from drive_moves_to_run(25) r where r.id = m and r.max_depth = 4;
+    if n <> 1 then raise exception 'the bridge may not walk up to a scan inbox'; end if;
+    begin
+      perform queue_drive_move(tag || '-filed', 'move', tag || '-catch', 'filed', 'fc', tag || '-inbox');
+      raise exception 'the inbox was accepted as an ancestor of a filed document';
+    exception when raise_exception then
+      if sqlerrm not like '%not in the inbox%' then raise; end if;
+    end;
+
+    -- done: the index learns the new folder, as the bridge, not as a human correction
+    select id into m from drive_moves where drive_file_id = tag || '-in1' and status = 'queued';
+    begin
+      perform drive_move_done(m, tag || '-elsewhere');
+      raise exception 'drive_move_done accepted a parent other than the target';
+    exception when raise_exception then
+      if sqlerrm not like '%is not the queued target%' then raise; end if;
+    end;
+    if drive_move_done(m, tag || '-catch') is distinct from m then raise exception 'drive_move_done returned no id'; end if;
+    select drive_parent_id into s from documents where id = doc;
+    if s is distinct from tag || '-catch' then raise exception 'drive_move_done did not record the new folder: %', s; end if;
+    select count(*) into n from corrections where row_id = doc;
+    if n > 0 then raise exception 'a bridge move was logged as a correction'; end if;
+    select count(*) into n from v_drive_moves_open where id = m and status = 'done';
+    if n <> 1 then raise exception 'a done move awaiting confirmation is not open'; end if;
+    if drive_move_verified(m) is distinct from m then raise exception 'drive_move_verified returned no id'; end if;
+    select count(*) into n from v_drive_moves_open where id = m;
+    if n <> 0 then raise exception 'a verified move is still open'; end if;
+
+    -- three failures: off the bridge's list, onto the stuck list
+    select id into m from drive_moves where drive_file_id = tag || '-dup';
+    perform drive_move_failed(m, 'e1');
+    select count(*) into n from drive_moves_to_run(25) where id = m;
+    if n <> 1 then raise exception 'a move that failed once is not retried'; end if;
+    perform drive_move_failed(m, 'e2');
+    perform drive_move_failed(m, repeat('x', 900));
+    select count(*) into n from drive_moves_to_run(25) where id = m;
+    if n <> 0 then raise exception 'a move that failed three times is still handed to the bridge'; end if;
+    select count(*) into n from v_drive_moves_stuck where id = m;
+    if n <> 1 then raise exception 'a move that failed three times is not stuck'; end if;
+    select length(last_error) into n from drive_moves where id = m;
+    if n > 500 then raise exception 'last_error is not truncated'; end if;
+    -- a failed row is still the file's one open request and keeps its target
+    if queue_drive_move(tag || '-dup', 'move', tag || '-arch', 'duplicate', 'fc') is distinct from m then
+      raise exception 'a failed move was duplicated by a new request';
+    end if;
+
+    -- skipped: the person moved it by hand; the file is open again for a new request
+    select id into m from drive_moves where drive_file_id = tag || '-scan1';
+    if drive_move_skipped(m, 'not in inbox any more') is distinct from m then raise exception 'drive_move_skipped returned no id'; end if;
+    select count(*) into n from drive_moves where id = m and status = 'skipped' and last_error = 'not in inbox any more';
+    if n <> 1 then raise exception 'a skip did not record its reason'; end if;
+
+    -- the weekly sweep: done marks the staging row, which leaves the sweep
+    insert into attachment_staging (gmail_message_id, filename, drive_file_id, drive_url, saved_at, resolution)
+    values (tag || '-m4', 'd.pdf', tag || '-sweep', 'https://example.invalid/s4', now() - interval '40 days', 'out_of_scope');
+    begin
+      perform queue_drive_move(tag || '-staged', 'trash', null, 'staging_sweep', 'fc');
+      raise exception 'staging_sweep accepted for a live staging copy';
+    exception when raise_exception then
+      if sqlerrm not like '%not sweepable%' then raise; end if;
+    end;
+    m := queue_drive_move(tag || '-sweep', 'trash', null, 'staging_sweep', 'fc');
+    perform drive_move_done(m, null);
+    select count(*) into n from v_sweepable_staging where drive_file_id = tag || '-sweep';
+    if n <> 0 then raise exception 'a swept staging copy is still offered for sweeping'; end if;
+
+    -- a letter's explanation and its letters go where the letter is going, not into the inbox
+    insert into documents (drive_file_id, name, drive_url, document_type_key, issued_on, status, drive_parent_id,
+                           body_fingerprint, last_intake_at)
+    values (tag || '-auth', tag || ' Bescheid.pdf', 'https://example.invalid/auth', 'authority_letter', current_date - 1,
+            'current', tag || '-inbox', 'fpa', clock_timestamp())
+    returning id into doc;
+    perform queue_drive_move(tag || '-auth', 'move', tag || '-area', 'filed', 'fc');
+    perform record_letter_explanation(doc, '{"locale":"en","summary":"s","meaning":"m","if_ignored":"x"}');
+    select e.folder_id into s from explanations_to_render(20) e join letter_explanations x on x.id = e.id
+    where x.document_id = doc;
+    if s is distinct from tag || '-area' then raise exception 'an explanation is written into % while its letter is queued for the area', s; end if;
+    insert into letters (kind, status, document_id, fields, header, subject, body, send_by, file_name, target_folder_id)
+    values ('cancellation', 'approved', doc, '{}', 'h', tag || ' letter', 'b', current_date + 10, tag || ' letter', tag || '-inbox');
+    select r.folder_id into s from letters_to_render(20) r where r.subject = tag || ' letter';
+    if s is distinct from tag || '-area' then raise exception 'a letter PDF is rendered into % while its document is queued for the area', s; end if;
+
+    -- the person moved a queued file by hand: the bridge reports where it is, and the loop ends
+    select id into m from drive_moves where drive_file_id = tag || '-auth' and status = 'queued';
+    perform drive_move_skipped(m, 'not in inbox any more (moved by hand?)', tag || '-by-hand');
+    select drive_parent_id into s from documents where id = doc;
+    if s is distinct from tag || '-by-hand' then raise exception 'a skip did not record where the person put the file: %', s; end if;
+    select count(*) into n from corrections where row_id = doc;
+    if n > 0 then raise exception 'a bridge skip was logged as a correction'; end if;
+    select count(*) into n from v_inbox_unfiled where id = doc;
+    if n <> 0 then raise exception 'a file the person filed by hand is still unfiled'; end if;
+    select count(*) into n from v_drive_moves_open where id = m and status = 'skipped';
+    if n <> 1 then raise exception 'a recent skip is not shown to the intake'; end if;
+
+    -- a request that failed three times towards a folder that is gone can be pointed elsewhere
+    insert into documents (drive_file_id, name, drive_url, status, drive_parent_id, last_intake_at)
+    values (tag || '-gone', tag || ' gone target', 'https://example.invalid/g', 'current', tag || '-inbox', clock_timestamp());
+    insert into drive_folder_areas (drive_folder_id, folder_path, area_name, para_category)
+    values (tag || '-old-area', 'Life OS/' || tag || ' old', tag || ' Old', 'area');
+    m := queue_drive_move(tag || '-gone', 'move', tag || '-old-area', 'filed', 'fc');
+    perform drive_move_failed(m, 'e1'); perform drive_move_failed(m, 'e2'); perform drive_move_failed(m, 'e3');
+    update drive_folder_areas set drive_folder_id = tag || '-renamed-area' where drive_folder_id = tag || '-old-area';
+    if queue_drive_move(tag || '-gone', 'move', tag || '-area', 'filed', 'fc') is distinct from m then
+      raise exception 'retargeting a stuck move opened a second row';
+    end if;
+    select count(*) into n from drive_moves where id = m and status = 'queued' and attempts = 0 and target_folder_id = tag || '-area';
+    if n <> 1 then raise exception 'a stuck move towards a folder that is gone was not retargeted'; end if;
+    -- and one the person no longer wants can be cancelled
+    if drive_move_cancel(m, 'person keeps it in the inbox') is distinct from m then raise exception 'drive_move_cancel returned no id'; end if;
+    select count(*) into n from drive_moves_to_run(25) where id = m;
+    if n <> 0 then raise exception 'a cancelled move is still handed to the bridge'; end if;
+
+    -- generated files are never trashed as empty uploads
+    update letter_explanations set drive_doc_id = tag || '-expl-doc' where document_id = doc;
+    begin
+      perform queue_drive_move(tag || '-expl-doc', 'trash', null, 'zero_byte', 'fc');
+      raise exception 'zero-byte trash accepted for an explanation Doc';
+    exception when raise_exception then
+      if sqlerrm not like '%generated by the system%' then raise; end if;
+    end;
+  end if;
+
   raise notice 'feature checks: all passed';
 end
 $checks$;

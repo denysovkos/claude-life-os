@@ -1,5 +1,5 @@
 /**
- * claude-life-os: the Google side of the system.  bridge-3.4
+ * claude-life-os: the Google side of the system.  bridge-3.5
  *
  * Runs inside your own Google account every 15 minutes, with or without Claude:
  *   1. Copies email attachments that matter (bills, contracts, letters from authorities)
@@ -19,6 +19,12 @@
  *   8. Writes the explanation of each letter from an authority or a lawyer (what it says,
  *      what happens if you do nothing, your options, a draft reply) into a Google Doc next
  *      to the letter. The Doc is yours to edit; nothing sends it.
+ *   9. Files the document intake has indexed are moved out of Drive/Inbox into their folder,
+ *      and empty failed uploads are trashed. The intake decides where each file goes; this
+ *      script only carries it out.
+ *
+ * UPGRADING from bridge-3.4: paste this file over the old code. Nothing else changes; the
+ * Drive permission it already has covers moving.
  *
  * UPGRADING from bridge-3.2 or bridge-3.3: paste this file over the old code. appsscript.json, the
  * Script Properties and the trigger stay as they are; no new permission is needed.
@@ -54,7 +60,7 @@
  * is read from the `life_settings` table in Supabase, so there is nothing to edit here.
  */
 
-const SCRIPT_VERSION = 'bridge-3.4';
+const SCRIPT_VERSION = 'bridge-3.5';
 const QUEUE_BATCH = 20;                        // messages per run, the next run takes the rest
 const HEAL_BATCH = 50;                         // staged files re-verified per run
 const WATCHDOG_MAIL_EVERY_HOURS = 12;          // at most one alert per job per 12 hours
@@ -63,6 +69,7 @@ const DRIVE_CHECK_BATCH = 150;                 // indexed files checked per day,
 const OUTBOX_BATCH = 10;                       // mails to the owner per run
 const LETTER_BATCH = 5;                        // letters rendered per run
 const EXPLAIN_BATCH = 10;                      // letter explanations written per run
+const MOVE_BATCH = 25;                         // Drive moves and trashes carried out per run
 const SUBJECT_PREFIX = '[Life OS] ';           // the email intake skips the system's own mail by it
 
 const ALLOWED_MIME_TYPES = [
@@ -118,7 +125,7 @@ function run() {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(1000)) return;                        // previous run still going
 
-  const stats = { queued: 0, copied: 0, healed: 0, verified: 0, mailed: 0, errors: [] };
+  const stats = { queued: 0, copied: 0, healed: 0, verified: 0, mailed: 0, moved: 0, trashed: 0, errors: [] };
   let runId = null;
   try {
     runId = sb_('POST', '/rest/v1/bridge_runs', { script_version: SCRIPT_VERSION }, 'return=representation')[0].id;
@@ -152,6 +159,11 @@ function run() {
     // 6. Mail to the owner that the Claude jobs queued.
     try { deliverOutbox_(stats); } catch (e) { stats.errors.push('outbox: ' + e.message); }
 
+    // 9. Filing: indexed files out of the inbox, empty failed uploads to the trash. Before
+    //    the letters and explanations, so a letter is in its folder before anything is
+    //    written next to it.
+    try { runDriveMoves_(stats); } catch (e) { stats.errors.push('moves: ' + e.message); }
+
     // 7. Letters the person approved: PDF into Drive, and to the owner's inbox.
     try { renderLetters_(settings, stats); } catch (e) { stats.errors.push('letters: ' + e.message); }
 
@@ -162,11 +174,7 @@ function run() {
   } finally {
     if (runId) {
       try {
-        sb_('PATCH', '/rest/v1/bridge_runs?id=eq.' + runId, {
-          finished_at: new Date().toISOString(),
-          queued: stats.queued, copied: stats.copied, healed: stats.healed,
-          verified: stats.verified, errors: stats.errors,
-        });
+        sb_('PATCH', '/rest/v1/bridge_runs?id=eq.' + runId, heartbeat_(stats));
       } catch (e) { stats.errors.push('heartbeat: ' + e.message); }
     }
     Logger.log(JSON.stringify(stats));
@@ -175,6 +183,21 @@ function run() {
     }
     lock.releaseLock();
   }
+}
+
+/**
+ * The bridge_runs row's closing values. moved and trashed exist from schema 0.13.0 on; a
+ * database that does not have them would refuse the whole PATCH, and a heartbeat that never
+ * finishes looks like a bridge that stopped.
+ */
+function heartbeat_(stats) {
+  const row = {
+    finished_at: new Date().toISOString(),
+    queued: stats.queued, copied: stats.copied, healed: stats.healed,
+    verified: stats.verified, errors: stats.errors,
+  };
+  if (stats.movesAvailable) { row.moved = stats.moved; row.trashed = stats.trashed; }
+  return row;
 }
 
 /** Kept for installations that still have a trigger pointing at the old entry point. */
@@ -542,6 +565,134 @@ function renderExplanation_(row, settings) {
     if (created) file.setTrashed(true);                  // never leave a Doc the database does not know about
     throw e;
   }
+}
+
+// ------------------------------------------------------------------------------------
+// Filing: the Drive intake decides where each indexed file goes and queues it in Supabase
+// (queue_drive_move()), which checks it against the person's folders. Here it is carried
+// out, one file at a time, after checking again: the file must still be in the inbox (or
+// under a scan inbox), the target must be one of the person's folders, and only an empty
+// failed upload or a sweepable staging copy is ever trashed.
+// ------------------------------------------------------------------------------------
+
+function runDriveMoves_(stats) {
+  let rows;
+  stats.movesAvailable = false;
+  try {
+    rows = sb_('POST', '/rest/v1/rpc/drive_moves_to_run', { p_limit: MOVE_BATCH });
+  } catch (e) {
+    if (String(e.message).indexOf('-> 404') >= 0) return;  // database older than schema 0.13.0
+    throw e;
+  }
+  stats.movesAvailable = true;
+  (rows || []).forEach(function (row) {
+    try {
+      runDriveMove_(row, stats);
+    } catch (e) {
+      stats.errors.push('move ' + row.id + ': ' + e.message);
+      try { sb_('POST', '/rest/v1/rpc/drive_move_failed', { p_id: row.id, p_error: String(e.message) }); }
+      catch (e2) { stats.errors.push('move ' + row.id + ' (recording the failure): ' + e2.message); }
+    }
+  });
+}
+
+function runDriveMove_(row, stats) {
+  let file = null;
+  try { file = DriveApp.getFileById(row.drive_file_id); } catch (e) { file = null; }   // "No item with the given ID"
+  const facts = fileFacts_(file, row.max_depth);
+  const decision = moveDecision_(row, facts);
+  if (decision.act === 'skip') {
+    const skip = { p_id: row.id, p_why: decision.why };
+    // filed by hand: tell the index where the file is now, so it is not queued again
+    if (facts.exists && facts.parentChain && facts.parentChain[0] && facts.parentChain[0].length) {
+      skip.p_parent_id = facts.parentChain[0][0];
+    }
+    sb_('POST', '/rest/v1/rpc/drive_move_skipped', skip);
+  } else if (decision.act === 'fail') {
+    throw new Error(decision.why);
+  } else if (decision.act === 'done') {
+    sb_('POST', '/rest/v1/rpc/drive_move_done', { p_id: row.id, p_new_parent: row.target_folder_id });
+  } else if (decision.act === 'move') {
+    file.moveTo(DriveApp.getFolderById(row.target_folder_id));
+    sb_('POST', '/rest/v1/rpc/drive_move_done', { p_id: row.id, p_new_parent: row.target_folder_id });
+    stats.moved++;
+  } else if (decision.act === 'trash') {
+    file.setTrashed(true);
+    sb_('POST', '/rest/v1/rpc/drive_move_done', { p_id: row.id, p_new_parent: null });
+    stats.trashed++;
+  } else {
+    throw new Error('unknown decision ' + decision.act);
+  }
+}
+
+/** What moveDecision_ needs to know about a file. parentChain[0] are its folders, [1] theirs, and so on. */
+function fileFacts_(file, maxDepth) {
+  if (!file) return { exists: false };
+  const chain = [];
+  let level = iterIds_(file.getParents());
+  for (let depth = 0; depth <= Math.max(0, maxDepth || 0) && level.length > 0; depth++) {
+    chain.push(level.map(function (f) { return f.getId(); }));
+    let next = [];
+    level.forEach(function (f) { next = next.concat(iterIds_(f.getParents())); });
+    level = next;
+  }
+  return {
+    exists: true, trashed: file.isTrashed(), parentChain: chain, size: file.getSize(), mimeType: file.getMimeType(),
+    createdMs: file.getDateCreated().getTime(), nowMs: Date.now(),
+  };
+}
+
+function iterIds_(it) {
+  const out = [];
+  while (it.hasNext()) out.push(it.next());
+  return out;
+}
+
+/**
+ * The bridge's own check of one queued row against the file as Drive shows it now. Pure: no
+ * Drive or network call, so tests/bridge_move_decision.test.js runs it without Apps Script.
+ * Returns {act, why}, act one of move, trash, done (nothing to do), skip (gone or moved by
+ * the person: not an error), fail (refused; recorded as a failure).
+ */
+function moveDecision_(row, facts) {
+  if (!facts || !facts.exists || facts.trashed) return { act: 'skip', why: 'gone' };
+  const chain = facts.parentChain || [];
+  const parents = chain[0] || [];
+  if (row.action === 'move') {
+    if ((row.allowed_targets || []).indexOf(row.target_folder_id) === -1) {
+      return { act: 'fail', why: 'target ' + row.target_folder_id + ' is not an allowed folder' };
+    }
+    if (parents.indexOf(row.target_folder_id) !== -1) return { act: 'done', why: 'already in target' };
+  } else if (row.action !== 'trash') {
+    return { act: 'fail', why: 'unknown action ' + row.action };
+  }
+
+  // never act on a file outside the inbox: it must sit in from_folder_id, or, for a scan
+  // inbox only, up to max_depth folders below it
+  const maxDepth = Math.max(0, Math.min(row.max_depth || 0, 4));
+  let inSource = false;
+  for (let depth = 0; depth <= maxDepth && depth < chain.length; depth++) {
+    if (chain[depth].indexOf(row.from_folder_id) !== -1) { inSource = true; break; }
+  }
+  if ((row.allowed_from || []).indexOf(row.from_folder_id) === -1 || !inSource) {
+    return { act: 'skip', why: 'not in inbox any more (moved by hand?)' };
+  }
+
+  if (row.action === 'move') return { act: 'move', why: 'move to ' + row.target_folder_id };
+  if (row.reason === 'zero_byte') {
+    // Drive reports size 0 for Docs, Sheets and shortcuts: those are never failed uploads
+    if (String(facts.mimeType || '').indexOf('application/vnd.google-apps.') === 0) {
+      return { act: 'fail', why: 'a Google file (' + facts.mimeType + '), not an empty upload' };
+    }
+    if (facts.size !== 0) return { act: 'fail', why: 'not empty (' + facts.size + ' bytes)' };
+    // an empty file younger than a day may still be uploading
+    if (!(facts.nowMs - facts.createdMs > 24 * 3600 * 1000)) {
+      return { act: 'fail', why: 'younger than 24 hours' };
+    }
+    return { act: 'trash', why: 'empty upload' };
+  }
+  if (row.reason === 'staging_sweep') return { act: 'trash', why: 'staging sweep' };
+  return { act: 'fail', why: 'a trash needs reason zero_byte or staging_sweep, not ' + row.reason };
 }
 
 /** Fails install early, with the fix, if the read-only Gmail scope is not enough. */

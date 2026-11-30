@@ -83,8 +83,40 @@ error names it.
 
 **Still open, by design.** A file you drop into the inbox yourself has no Gmail
 original, so if you then delete it before the nightly run, it is gone. The rule is
-simple: never empty the inbox by hand. The Drive intake moves every file out of it
-after indexing; an empty inbox means everything was filed.
+simple: never empty the inbox by hand. The Drive intake files every file out of it
+after indexing (the bridge carries the move out); an empty inbox means everything was
+filed.
+
+## Inbox is not emptying
+
+**Symptom.** Indexed documents stay in Drive's inbox folder night after night. The Drive
+intake's run log shows `update_file` refusals ("The request's OAuth scopes do not allow
+moving this file"), or `get_file_metadata` reports `canMoveItemWithinDrive=false`. Empty
+0-byte files pile up next to them.
+
+**What happened.** Around 24.11.2026 the hosted Google Drive connector in claude.ai lost
+the right to move, rename or trash a file it did not create itself; reconnecting offers
+only `drive.file` and `drive.readonly`
+([anthropics/claude-ai-mcp#1357](https://github.com/anthropics/claude-ai-mcp/issues/1357)).
+Every file the bridge copied or you uploaded stayed in the inbox. In one installation the
+last successful nightly move was on 22.11 and the inbox held 12 files a week later.
+
+**Now.** From schema 0.13.0, bridge-3.5 and drive-file-intake v3.7, the intake no longer
+moves anything itself: it queues each indexed file in `drive_moves`, and the bridge, which
+runs as you with the full Drive permission, moves it within 15 minutes. Empty uploads are
+queued for the trash and named in the brief so you can upload the original again. Check,
+in this order:
+
+1. `select value from life_settings where key = 'schema_version';` is `"0.13.0"` or later.
+   Older: say "life os doctor" and let it apply `0022_drive_moves`.
+2. `select script_version from bridge_runs order by started_at desc limit 1;` is
+   `bridge-3.5`. Older: paste the new `Code.gs` over the old one
+   ([apps-script.md](apps-script.md), "Updating the code later"); no new permission.
+3. `select * from v_drive_moves_stuck;` is empty. A row queued for hours means the bridge
+   is not running; one that failed three times says why in `last_error`.
+4. `select * from v_inbox_unfiled;` lists indexed files with no move queued: the next
+   Drive intake queues them. Files the intake never indexed (not yours, not a document)
+   stay in the inbox and appear in its run's `skipped`.
 
 ## A deadline never closed
 
@@ -206,6 +238,8 @@ top of `Code.gs`. Sharing the script to get help meant sharing full database acc
 | `mime application/zip` in skipped | not an allowed file type | expected; open the mail yourself |
 | `You do not have permission to call …` or `Required permissions: …` | a permission box was left unticked when authorising | run `install` again, tick **Select all**, see [apps-script.md](apps-script.md) |
 | `Service invoked too many times` | Google's daily quota for Apps Script | transient; the next day catches up |
+| `move …: target … is not an allowed folder` | the folder the intake chose is no longer mapped (renamed, deleted, or its `drive_folder_areas` row removed) | map it again (setup, reconfigure); the next Drive intake queues the file to its folder again, which takes over the stuck request; see "Inbox is not emptying" |
+| `move …: not empty (… bytes)` or `younger than 24 hours` | a file queued as an empty upload has content, or is still new | nothing: it is not trashed, and after three tries `v_drive_moves_stuck` names it |
 
 ## A document is "untyped" or "missing expiry"
 

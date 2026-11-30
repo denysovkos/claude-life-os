@@ -54,6 +54,10 @@ PARAMS = {
     # paper mail and the letter explainer (0021)
     "folder_id": "'fld-scan'", "document_id": "'00000000-0000-0000-0000-0000000000a2'",
     "explanation": "'{\"locale\": \"en\", \"summary\": \"s\", \"meaning\": \"m\", \"if_ignored\": \"x\"}'",
+    # filing through the bridge (0022): files fixtures.sql leaves in the inbox
+    "drive_file_id": "'fx-inbox-letter'", "target_folder_id": "'fld-housing'", "scan_inbox_id": "'fld-scan'",
+    "empty_file_id": "'fx-empty-upload'", "duplicate_file_id": "'fx-inbox-dup'", "staging_file_id": "'fx-staged-old'",
+    "move_id": "'00000000-0000-0000-0000-0000000000e9'",
 }
 for folder in ("inbox", "emergency", "backups", "catch_all", "identity", "finance", "taxes",
                "housing", "insurance", "work", "legal", "health", "vehicle", "education"):

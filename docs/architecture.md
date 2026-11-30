@@ -74,6 +74,15 @@ Every 15 minutes, under a script lock:
    (`letters_to_render`), and letter explanations become editable Google Docs next to
    the letter they explain (`explanations_to_render`); a changed explanation rewrites
    the same Doc.
+7. **Filing** (bridge-3.5, schema 0.13.0). `drive_moves_to_run` hands over the moves the
+   Drive intake queued with `queue_drive_move()`, each with the allowed source and
+   target folders recomputed from `life_settings` and `drive_folder_areas`. The bridge
+   checks the file is still in the inbox (or under a scan inbox), the target is allowed,
+   and a trash is an empty upload or a sweepable staging copy, then moves or trashes it
+   and reports `drive_move_done`, `drive_move_failed` or `drive_move_skipped`. The hosted
+   Drive connector cannot move files it did not create
+   ([anthropics/claude-ai-mcp#1357](https://github.com/anthropics/claude-ai-mcp/issues/1357)),
+   so this is the only path a file leaves the inbox by.
 
 Copying is idempotent on `(gmail_message_id, filename)` and fails closed: if the lookup
 of what is already staged errors, nothing is copied. A Drive file is trashed again if
@@ -180,8 +189,8 @@ start a deadline and how it is counted. The setup workflow copies the chosen pac
 3. 01:15, the bridge sees the row in `v_bridge_queue` and copies the PDF into the Drive
    inbox, recording it in `attachment_staging`.
 4. 02:05, `drive-file-intake` finds the new file, reads its full text, classifies it
-   `official_decision`, sets `issued_on`, links `source_email_id`, files it into the
-   legal folder. A trigger flips `emails.attachments_extracted` and
+   `official_decision`, sets `issued_on`, links `source_email_id`, and queues it for the
+   legal folder; the bridge moves it there by 02:30. A trigger flips `emails.attachments_extracted` and
    `attachment_staging.claimed`.
 5. 03:05, `nightly-check` runs `derive_deadlines()` (the database's own `pg_cron` job runs
    it again at 01:15 UTC as a safety net): a hard `legal_response` deadline counted by the region pack's rule (in Germany: one month after the fourth day
